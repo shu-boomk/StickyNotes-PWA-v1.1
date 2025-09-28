@@ -1,0 +1,412 @@
+<!--
+StickyNotes PWA v1.0
+要件: iPhoneで使える/ホーム画面追加/オフライン/URLリンク化/更新日時/ピン留め/色ラベル/タグ/検索/簡易リマインダー
+ホスティング: GitHub Pages で OK
+データ保存: localStorage（端末内のみ）
+-->
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#111827" />
+<title>StickyNotes</title>
+<link rel="manifest" href="manifest.webmanifest" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<style>
+:root{
+--bg:#0b0f14; --card:#121822; --muted:#94a3b8; --text:#e5e7eb; --accent:#3b82f6;
+--pin:#fbbf24; --red:#ef4444; --green:#22c55e; --yellow:#f59e0b; --purple:#a78bfa; --pink:#ec4899; --cyan:#06b6d4;
+}
+html,body{height:100%;}
+body{margin:0;background:var(--bg);color:var(--text);font-family: system-ui, -apple-system, Segoe UI, Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;}
+.app{max-width:760px;margin:0 auto;padding: env(safe-area-inset-top) 12px calc(12px + env(safe-area-inset-bottom));}
+header{display:flex;gap:8px;align-items:center;position:sticky;top:0;background:linear-gradient(180deg, rgba(11,15,20,.95), rgba(11,15,20,.7) 90%, rgba(11,15,20,0));backdrop-filter: blur(10px);padding:12px 0;z-index:5}
+h1{font-size:20px;margin:0 8px 0 0;}
+.toolbar{display:flex;gap:8px;flex:1}
+.btn{appearance:none;border:1px solid #1f2937;background:#111827;color:var(--text);padding:10px 12px;border-radius:12px;font-size:14px}
+.btn:active{transform: translateY(1px)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:white}
+.search{flex:1;display:flex;gap:6px}
+.search input{flex:1;padding:10px 12px;border-radius:12px;border:1px solid #1f2937;background:#0b1220;color:var(--text)}
+.filters{display:flex;gap:6px;overflow:auto}
+.chip{padding:8px 10px;border-radius:999px;border:1px solid #1f2937;background:#0b1220;color:var(--muted);white-space:nowrap}
+.chip.active{color:white;border-color:var(--accent)}
+.list{display:grid;grid-template-columns:1fr;gap:10px;margin-top:12px}
+@media(min-width:560px){.list{grid-template-columns:1fr 1fr}}
+.note{background:var(--card);border:1px solid #1f2937;border-radius:16px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.note .row{display:flex;align-items:center;gap:8px}
+.badge{height:10px;width:10px;border-radius:999px;border:1px solid #0003;display:inline-block}
+.title{font-weight:700;line-height:1.2}
+.content{color:#cbd5e1;font-size:14px;white-space:pre-wrap;word-wrap:break-word}
+.meta{display:flex;gap:8px;align-items:center;color:var(--muted);font-size:12px}
+.pin{color:var(--pin)}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:12px;color:#cbd5e1;background:#0b1220;border:1px solid #1f2937;border-radius:8px;padding:4px 6px}
+.actions{display:flex;gap:6px;margin-left:auto}
+.iconbtn{background:#0b1220;border:1px solid #1f2937;color:#cbd5e1;border-radius:10px;padding:6px}
+.empty{opacity:.6;text-align:center;padding:36px}
+
+
+/* modal */
+dialog{border:none;border-radius:16px;max-width:720px;width:96vw;background:#0b1220;color:var(--text);padding:0}
+.sheet{padding:14px;display:flex;flex-direction:column;gap:10px}
+.row2{display:flex;gap:8px;}
+.row2 > *{flex:1;min-width:0;}
+@media (max-width:480px){.row2{flex-direction:column;}}
+label{font-size:12px;color:var(--muted)}
+input[type=text], textarea, input[type=datetime-local]{width:100%;padding:8px 10px;border-radius:12px;border:1px solid #1f2937;background:#0a1422;color:var(--text);font-size:14px}
+textarea{min-height:160px}
+.palette{display:flex;gap:8px;flex-wrap:wrap}
+.swatch{height:28px;width:28px;border-radius:8px;border:2px solid #0005}
+.swatch.selected{outline:2px solid white}
+.divider{height:1px;background:#1f2937;margin:6px -14px}
+.footer{display:flex;gap:8px;justify-content:flex-end}
+
+
+a{color:#93c5fd}
+.small{font-size:12px;color:var(--muted)}
+</style>
+<body>
+  <div class="app">
+    <header>
+      <h1>StickyNotes</h1>
+      <div class="toolbar">
+        <div class="search">
+          <input id="q" placeholder="検索（タイトル/本文/タグ/URL）" />
+          <button class="btn" id="clearSearch">クリア</button>
+        </div>
+        <button class="btn primary" id="newNote">＋ 新規</button>
+      </div>
+    </header>
+
+    <div class="filters" id="filters">
+      <button class="chip active" data-filter="all">すべて</button>
+      <button class="chip" data-filter="pinned">ピン留め</button>
+      <button class="chip" data-filter="today">今日更新</button>
+      <button class="chip" data-filter="reminders">リマインダーあり</button>
+    </div>
+
+    <section class="list" id="list"></section>
+    <div class="empty" id="empty" hidden>メモはまだありません。右上の「新規」から追加！</div>
+
+    <dialog id="editor">
+      <form class="sheet" method="dialog">
+        <div class="row2">
+          <div>
+            <label>タイトル</label>
+            <input id="e_title" type="text" placeholder="例：買い物、URLスクラップ、学習メモ" />
+          </div>
+          <div>
+            <label>タグ（カンマ区切り）</label>
+            <input id="e_tags" type="text" placeholder="school, work, idea…" />
+          </div>
+        </div>
+        <div>
+          <label>本文（URLは自動でリンク化）</label>
+          <textarea id="e_body" placeholder="メモを書いてください。http(s):// を含むURLは自動リンク"></textarea>
+        </div>
+        <div class="row2">
+          <div>
+            <label>色ラベル</label>
+            <div class="palette" id="palette"></div>
+          </div>
+          <div>
+            <label><input id="e_pinned" type="checkbox" /> ピン留め</label><br>
+            <label><input id="e_remind_enable" type="checkbox" /> リマインダー</label>
+            <input id="e_remind_at" type="datetime-local" />
+            <div class="small">※PWAを閉じているとローカル通知は動作しません。確実な通知は後日Push対応で。</div>
+          </div>
+        </div>
+        <div class="divider"></div>
+        <div class="footer">
+          <button class="btn" value="cancel">閉じる</button>
+          <button class="btn" id="delBtn">削除</button>
+          <button class="btn primary" id="saveBtn">保存</button>
+        </div>
+      </form>
+    </dialog>
+  </div>
+
+  <script>
+  // ------------------------------
+  // データ層（localStorage）
+  // ------------------------------
+  const KEY = 'stickynotes.v1';
+  /** @type {Array<Note>} */
+  let notes = load();
+  function load(){
+    try{ return JSON.parse(localStorage.getItem(KEY)||'[]'); }catch(e){ return []; }
+  }
+  function persist(){ localStorage.setItem(KEY, JSON.stringify(notes)); }
+  function uid(){ return Math.random().toString(36).slice(2)+Date.now().toString(36); }
+
+  // Note 型
+  // {id, title, body, tags:[], color, pinned:boolean, updatedAt:number, remindAt:number|null}
+
+  // ------------------------------
+  // UI 要素
+  // ------------------------------
+  const listEl = document.getElementById('list');
+  const emptyEl = document.getElementById('empty');
+  const qEl = document.getElementById('q');
+  const clearSearch = document.getElementById('clearSearch');
+  const filtersEl = document.getElementById('filters');
+  const editor = document.getElementById('editor');
+  const paletteEl = document.getElementById('palette');
+  const newBtn = document.getElementById('newNote');
+
+  const e_title = document.getElementById('e_title');
+  const e_body = document.getElementById('e_body');
+  const e_tags = document.getElementById('e_tags');
+  const e_pinned = document.getElementById('e_pinned');
+  const e_remind_enable = document.getElementById('e_remind_enable');
+  const e_remind_at = document.getElementById('e_remind_at');
+  const delBtn = document.getElementById('delBtn');
+  const saveBtn = document.getElementById('saveBtn');
+
+  const COLORS = [
+    {k:'none', v:'#1f2937'},
+    {k:'yellow', v:'var(--yellow)'},
+    {k:'green', v:'var(--green)'},
+    {k:'purple', v:'var(--purple)'},
+    {k:'pink', v:'var(--pink)'},
+    {k:'cyan', v:'var(--cyan)'}
+  ];
+  let selectedColor = 'none';
+  function renderPalette(){
+    paletteEl.innerHTML='';
+    COLORS.forEach(c=>{
+      const b=document.createElement('button');
+      b.type='button'; b.className='swatch';
+      b.style.background = getComputedStyle(document.documentElement).getPropertyValue('--'+c.k) || c.v;
+      if(c.k==='none'){ b.style.background = '#111827'; }
+      if(selectedColor===c.k) b.classList.add('selected');
+      b.title=c.k;
+      b.onclick=()=>{selectedColor=c.k; renderPalette();}
+      paletteEl.appendChild(b);
+    });
+  }
+
+  // ------------------------------
+  // レンダリング
+  // ------------------------------
+  let currentFilter = 'all';
+  function render(){
+    const q = qEl.value.trim().toLowerCase();
+    let ds = [...notes];
+    // フィルタ
+    const today = new Date(); today.setHours(0,0,0,0);
+    ds = ds.filter(n=>{
+      if(currentFilter==='pinned' && !n.pinned) return false;
+      if(currentFilter==='today' && n.updatedAt < today.getTime()) return false;
+      if(currentFilter==='reminders' && !(n.remindAt && n.remindAt> Date.now())) return false;
+      return true;
+    });
+    // 検索（タイトル/本文/タグ/URL）
+    if(q){
+      ds = ds.filter(n=>{
+        const hay = (n.title+'\n'+n.body+'\n'+(n.tags||[]).join(',')).toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    // ソート：ピン留め→更新降順→タイトル
+    ds.sort((a,b)=> (b.pinned-a.pinned) || (b.updatedAt-a.updatedAt) || a.title.localeCompare(b.title,'ja'));
+
+    listEl.innerHTML='';
+    if(ds.length===0){ emptyEl.hidden=false; return; }
+    emptyEl.hidden=true;
+
+    ds.forEach(n=>{
+      const card=document.createElement('article'); card.className='note';
+      const hdr=document.createElement('div'); hdr.className='row';
+      const badge=document.createElement('span'); badge.className='badge';
+      badge.style.background = n.color && n.color!=='none' ? getCSSFor(n.color) : '#0b1220';
+      hdr.appendChild(badge);
+      const ttl=document.createElement('div'); ttl.className='title'; ttl.textContent=n.title||'(無題)';
+      hdr.appendChild(ttl);
+      const meta = document.createElement('div'); meta.className='meta'; meta.style.marginLeft='auto';
+      if(n.pinned){ const pin=document.createElement('span'); pin.className='pin'; pin.textContent='📌'; meta.appendChild(pin); }
+      const dt=document.createElement('span'); dt.textContent = fmtDate(n.updatedAt);
+      meta.appendChild(dt);
+      hdr.appendChild(meta);
+
+      const content=document.createElement('div'); content.className='content'; content.innerHTML = linkify(escapeHtml(n.body||''));
+
+      const tags=document.createElement('div'); tags.className='tags';
+      (n.tags||[]).forEach(t=>{ const sp=document.createElement('span'); sp.className='tag'; sp.textContent='#'+t; tags.appendChild(sp);});
+
+      const actions=document.createElement('div'); actions.className='actions';
+      const editB=btn('✏️ 編集',()=> openEditor(n.id));
+      const pinB=btn(n.pinned?'📍Unpin':'📍Pin',()=> togglePin(n.id));
+      const shareB=btn('🔗 共有',()=> shareNote(n));
+      actions.append(editB,pinB,shareB);
+
+      card.append(hdr, content, tags, actions);
+      listEl.appendChild(card);
+    });
+  }
+
+  function btn(label, onclick){ const b=document.createElement('button'); b.className='iconbtn'; b.textContent=label; b.onclick=onclick; return b; }
+  function fmtDate(ts){
+    const d=new Date(ts); const y=d.getFullYear(); const m=('0'+(d.getMonth()+1)).slice(0-2); const da=('0'+d.getDate()).slice(-2);
+    const hh=('0'+d.getHours()).slice(-2); const mm=('0'+d.getMinutes()).slice(-2);
+    return `${y}/${m}/${da} ${hh}:${mm}`;
+  }
+  function escapeHtml(s){ return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;'}[c])); }
+  function linkify(text){
+    const urlRe = /(https?:\/\/[\w.-]+(?:\/[\w\-._~:/?#[\]@!$&'()*+,;=]*)?)/gi;
+    return text.replace(urlRe, url=>`<a href="${url}" target="_blank" rel="noopener">${url}</a>`);
+  }
+  function getCSSFor(key){
+    const v = getComputedStyle(document.documentElement).getPropertyValue('--'+key);
+    return v||'#0ea5e9';
+  }
+
+  // ------------------------------
+  // CRUD
+  // ------------------------------
+  function createNote(){
+    const n={ id:uid(), title:'', body:'', tags:[], color:'none', pinned:false, updatedAt:Date.now(), remindAt:null };
+    notes.push(n); persist(); return n.id;
+  }
+  function readNote(id){ return notes.find(n=>n.id===id); }
+  function updateNote(id, patch){ const n=readNote(id); Object.assign(n, patch, {updatedAt:Date.now()}); persist(); scheduleReminder(n); }
+  function removeNote(id){ notes = notes.filter(n=>n.id!==id); persist(); }
+  function togglePin(id){ const n=readNote(id); n.pinned=!n.pinned; n.updatedAt=Date.now(); persist(); render(); }
+
+  // ------------------------------
+  // エディタ
+  // ------------------------------
+  let editingId = null;
+  function openEditor(id){
+    editingId = id || createNote();
+    const n = readNote(editingId);
+    selectedColor = n.color||'none'; renderPalette();
+    e_title.value = n.title||'';
+    e_body.value = n.body||'';
+    e_tags.value = (n.tags||[]).join(', ');
+    e_pinned.checked = !!n.pinned;
+    e_remind_enable.checked = !!n.remindAt;
+    e_remind_at.value = n.remindAt ? toLocalDT(n.remindAt) : '';
+    editor.showModal();
+  }
+  function toLocalDT(ts){ const d=new Date(ts); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,16); }
+  newBtn.onclick = ()=> openEditor();
+  delBtn.onclick = (e)=>{ e.preventDefault(); if(!editingId) return; if(confirm('このメモを削除しますか？')){ removeNote(editingId); editor.close(); render(); } };
+  saveBtn.onclick = (e)=>{
+    e.preventDefault(); if(!editingId) return;
+    const tags = e_tags.value.split(',').map(s=>s.trim()).filter(Boolean);
+    const remindAt = e_remind_enable.checked && e_remind_at.value ? Date.parse(e_remind_at.value) : null;
+    updateNote(editingId, { title:e_title.value, body:e_body.value, tags, color:selectedColor, pinned:e_pinned.checked, remindAt });
+    editor.close(); render();
+  };
+  editor.addEventListener('close', ()=>{ editingId=null; });
+
+  // ------------------------------
+  // 検索/フィルタ
+  // ------------------------------
+  qEl.addEventListener('input', render);
+  clearSearch.onclick = ()=>{ qEl.value=''; render(); };
+  filtersEl.addEventListener('click', (e)=>{
+    const b=e.target.closest('[data-filter]'); if(!b) return;
+    [...filtersEl.children].forEach(c=>c.classList.remove('active'));
+    b.classList.add('active'); currentFilter=b.dataset.filter; render();
+  });
+
+  // ------------------------------
+  // 共有（Web Share API）
+  // ------------------------------
+  async function shareNote(n){
+    const text = `【${n.title||'無題'}】\n${n.body}\n\n#${(n.tags||[]).join(' #')}`;
+    if(navigator.share){
+      try{ await navigator.share({ title: n.title||'メモ', text }); }catch{}
+    }else{ await navigator.clipboard.writeText(text); alert('クリップボードにコピーしました'); }
+  }
+
+  // ------------------------------
+  // リマインダー（ローカル Notifications）
+  // ※ アプリを起動中のみ。確実な通知は Push 対応が必要（後日拡張）。
+  // ------------------------------
+  const timers = new Map();
+  function scheduleReminder(n){
+    // 既存をクリア
+    if(timers.has(n.id)){ clearTimeout(timers.get(n.id)); timers.delete(n.id); }
+    if(!n.remindAt) return;
+    const delay = n.remindAt - Date.now();
+    if(delay <= 0) return;
+    const t = setTimeout(async ()=>{
+      if(Notification && Notification.permission==='granted'){
+        new Notification('StickyNotes リマインダー', { body: n.title||'(無題)' });
+      }else{
+        alert('リマインド: '+(n.title||'(無題)'));
+      }
+      timers.delete(n.id);
+    }, Math.min(delay, 2147483647)); // setTimeout 最大値対策
+    timers.set(n.id, t);
+  }
+  async function initNotification(){
+    if('Notification' in window){
+      if(Notification.permission==='default'){
+        try{ await Notification.requestPermission(); }catch{}
+      }
+    }
+  }
+
+  // 既存メモのリマインダーを再スケジュール
+  function rescheduleAll(){ notes.forEach(scheduleReminder); }
+
+  // ------------------------------
+  // 起動時
+  // ------------------------------
+  window.addEventListener('load', ()=>{
+    render(); rescheduleAll(); initNotification();
+    if('serviceWorker' in navigator){ navigator.serviceWorker.register('./sw.js'); }
+  });
+  </script>
+
+  <!-- sw.js（同ディレクトリ） -->
+  <!--
+  const CACHE = 'stickynotes-cache-v1';
+  const ASSETS = [
+    './', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'
+  ];
+  self.addEventListener('install', e=>{
+    e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)));
+  });
+  self.addEventListener('activate', e=>{
+    e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))));
+  });
+  self.addEventListener('fetch', e=>{
+    e.respondWith(caches.match(e.request).then(r=> r || fetch(e.request)));
+  });
+  -->
+
+  <!-- manifest.webmanifest（同ディレクトリ） -->
+  <!--
+  {
+    "name": "StickyNotes",
+    "short_name": "Notes",
+    "start_url": "/",
+    "display": "standalone",
+    "background_color": "#0b0f14",
+    "theme_color": "#111827",
+    "icons": [
+      {"src":"icons/icon-192.png", "sizes":"192x192", "type":"image/png"},
+      {"src":"icons/icon-512.png", "sizes":"512x512", "type":"image/png"}
+    ]
+  }
+  -->
+
+  <!-- 簡易 README（手順） -->
+  <!--
+  1) icons/icon-192.png と icons/icon-512.png を用意（任意のPNG）
+  2) index.html, sw.js, manifest.webmanifest, icons/ を同じリポジトリ直下に置く
+  3) GitHub > Settings > Pages でブランチ（main）/root を公開
+  4) iPhone SafariでURLを開き、共有→「ホーム画面に追加」
+  注意: iOSのローカル通知はアプリ起動中のみ。確実な通知は後日Web Pushを導入（サーバが必要）
+  -->
+</body>
+</html>
